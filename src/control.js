@@ -68,12 +68,10 @@ function handleOrientationReading() {
 
         quaternion: [x, y, z, w],
 
-        referenceFrame: 'screen',
+        // Referencial físico do dispositivo.
+        // Não acompanha a rotação da tela.
 
-        screenAngle:
-            screen.orientation?.angle ??
-            window.orientation ??
-            0,
+        referenceFrame: 'device',
 
         timestamp: orientationSensor.timestamp,
     };
@@ -90,9 +88,9 @@ Y: ${y.toFixed(5)}
 Z: ${z.toFixed(5)}
 W: ${w.toFixed(5)}
 
-Referencial: SCREEN
+Referencial: DEVICE
 
-Tela: ${data.screenAngle}°
+Orientação da tela: ignorada
 
 Frequência solicitada: 60 Hz
 
@@ -115,7 +113,11 @@ function startOrientationSensor() {
     try {
         orientationSensor = new RelativeOrientationSensor({
             frequency: 60,
-            referenceFrame: 'screen',
+
+            // IMPORTANTE:
+            // Utiliza sempre os eixos naturais do dispositivo.
+
+            referenceFrame: 'device',
         });
 
         window.orientationSensor = orientationSensor;
@@ -126,6 +128,7 @@ function startOrientationSensor() {
 
         orientationSensor.addEventListener('activate', () => {
             console.log('RelativeOrientationSensor ativado');
+            console.log('Referencial: DEVICE');
         });
 
         orientationSensor.addEventListener('error', (event) => {
@@ -163,7 +166,7 @@ ${error?.message ?? 'Não foi possível acessar os sensores.'}
         button.disabled = true;
         button.textContent = 'Sensores ativos';
 
-        output.textContent = 'Iniciando RelativeOrientationSensor...';
+        output.textContent = 'Iniciando sensor no referencial DEVICE...';
 
     } catch (error) {
         console.error(error);
