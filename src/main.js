@@ -124,7 +124,7 @@ const axisCorrectionInverse = new THREE.Quaternion();
 
 const axisConfig = {
     x: 0,
-    y: 260,
+    y: 0,
     z: 0,
 };
 
