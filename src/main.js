@@ -116,6 +116,17 @@ const calibrationOffset = new THREE.Quaternion();
 
 const relativeOrientation = new THREE.Quaternion();
 
+// Orientação desejada da espada e estado do filtro
+
+const targetQuaternion = new THREE.Quaternion();
+
+let hasTargetOrientation = false;
+
+// Filtros ajustáveis
+
+let smoothingTime = 0.04; // 40 ms
+let deadZoneDegrees = 0.15; // graus
+
 // Correção dos eixos
 
 const axisCorrection = new THREE.Quaternion();
@@ -284,6 +295,48 @@ function showAxisConfig() {
     console.log('Referencial:', rotationMode);
 }
 
+// Configura a suavização em milissegundos
+
+function setSmoothing(milliseconds) {
+
+    if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+        console.error('Informe um valor válido em milissegundos.');
+        return;
+    }
+
+    smoothingTime = milliseconds / 1000;
+
+    console.log('Suavização:', milliseconds, 'ms');
+}
+
+// Configura a zona morta em graus
+
+function setDeadZone(degrees) {
+
+    if (!Number.isFinite(degrees) || degrees < 0) {
+        console.error('Informe um valor válido em graus.');
+        return;
+    }
+
+    deadZoneDegrees = degrees;
+
+    console.log('Zona morta:', degrees, 'graus');
+}
+
+// Mostra as configurações atuais dos filtros
+
+function showFilterConfig() {
+
+    console.table({
+        smoothingTime: `${(smoothingTime * 1000).toFixed(1)} ms`,
+        deadZoneDegrees: `${deadZoneDegrees.toFixed(2)}°`,
+    });
+}
+
+window.setSmoothing = setSmoothing;
+window.setDeadZone = setDeadZone;
+window.showFilterConfig = showFilterConfig;
+
 // Reinicia todos os ajustes
 
 function resetAxis() {
@@ -339,6 +392,8 @@ function calibrate() {
     relativeOrientation.identity();
 
     pivot.quaternion.identity();
+    targetQuaternion.identity();
+    hasTargetOrientation = true;
 
     console.log('Espada calibrada!');
 }
@@ -463,17 +518,62 @@ function handleDeviceData(data) {
     }
 
     // Converte os eixos para o referencial do jogo.
+    // O sensor atualiza o destino; a espada acompanha esse destino
+    // suavemente durante o loop de animação.
 
-    pivot.quaternion
+    targetQuaternion
         .copy(axisCorrection)
         .multiply(relativeOrientation)
         .multiply(axisCorrectionInverse)
+        .normalize();
+
+    hasTargetOrientation = true;
+}
+
+// Atualiza a orientação visual da espada com suavização e zona morta
+
+function updateSwordOrientation(delta) {
+
+    if (!calibrated || !hasTargetOrientation) {
+        return;
+    }
+
+    // Diferença angular entre a orientação atual e o destino.
+
+    const angle = pivot.quaternion.angleTo(targetQuaternion);
+
+    const deadZone = THREE.MathUtils.degToRad(deadZoneDegrees);
+
+    // Ignora oscilações abaixo do limite configurado.
+
+    if (angle <= deadZone) {
+        return;
+    }
+
+    // Suavização desativada: aplica o destino imediatamente.
+
+    if (smoothingTime <= 0) {
+        pivot.quaternion.copy(targetQuaternion);
+        return;
+    }
+
+    // Evita um salto grande após uma pausa ou aba inativa.
+
+    const safeDelta = THREE.MathUtils.clamp(delta, 0, 0.1);
+
+    // Interpolação independente da taxa de quadros.
+
+    const amount = 1 - Math.exp(-safeDelta / smoothingTime);
+
+    pivot.quaternion
+        .slerp(targetQuaternion, amount)
         .normalize();
 }
 
 // Conexão WebSocket
 
 function connectGameSocket() {
+
     const socket = new WebSocket(
         `wss://${location.hostname}:3001?role=game`
     );
@@ -483,18 +583,21 @@ function connectGameSocket() {
     });
 
     socket.addEventListener('message', (event) => {
+
         try {
             const data = JSON.parse(event.data);
 
             if (data.type === 'orientation') {
                 handleDeviceData(data);
             }
+
         } catch (error) {
             console.error('Erro ao interpretar os dados:', error);
         }
     });
 
     socket.addEventListener('close', () => {
+
         console.log('Conexão perdida. Reconectando...');
 
         setTimeout(connectGameSocket, 1500);
@@ -516,6 +619,7 @@ const timer = new THREE.Timer();
 timer.connect(document);
 
 function animate(timestamp) {
+
     requestAnimationFrame(animate);
 
     timer.update(timestamp);
@@ -524,6 +628,10 @@ function animate(timestamp) {
 
     cubeRed.rotation.x += 2 * delta;
     cubeRed.rotation.y += 2 * delta;
+
+    // Atualiza a espada independentemente da frequência do sensor.
+
+    updateSwordOrientation(delta);
 
     renderer.render(scene, camera);
 }
