@@ -111,16 +111,20 @@ window.rotatePivot = rotatePivot;
 
 // Orientação dos sensores
 
-const deviceEuler = new THREE.Euler();
-const deviceQuaternion = new THREE.Quaternion();
-
 const latestQuaternion = new THREE.Quaternion();
 const calibrationOffset = new THREE.Quaternion();
 
-// Configuração ajustável dos eixos
+const relativeOrientation = new THREE.Quaternion();
+
+// Correção dos eixos
 
 const axisCorrection = new THREE.Quaternion();
 const axisCorrectionInverse = new THREE.Quaternion();
+
+const axisMapQuaternion = new THREE.Quaternion();
+const fineAxisCorrection = new THREE.Quaternion();
+
+const axisMatrix = new THREE.Matrix4();
 
 const axisConfig = {
     x: 0,
@@ -128,7 +132,37 @@ const axisConfig = {
     z: 0,
 };
 
+// Direções possíveis para cada eixo
+
+const axisDirections = {
+    x: new THREE.Vector3(1, 0, 0),
+    '-x': new THREE.Vector3(-1, 0, 0),
+
+    y: new THREE.Vector3(0, 1, 0),
+    '-y': new THREE.Vector3(0, -1, 0),
+
+    z: new THREE.Vector3(0, 0, 1),
+    '-z': new THREE.Vector3(0, 0, -1),
+};
+
+// Mapeamento inicial: identidade
+
+let axisMapConfig = {
+    x: 'x',
+    y: 'y',
+    z: 'z',
+};
+
+// Referencial usado para calcular a rotação
+
+let rotationMode = 'local';
+
+// Atualiza a correção combinada
+
 function updateAxisCorrection() {
+
+    // Ajuste fino em graus
+
     const euler = new THREE.Euler(
         THREE.MathUtils.degToRad(axisConfig.x),
         THREE.MathUtils.degToRad(axisConfig.y),
@@ -136,16 +170,74 @@ function updateAxisCorrection() {
         'XYZ'
     );
 
-    axisCorrection.setFromEuler(euler);
+    fineAxisCorrection.setFromEuler(euler);
+
+    // Combina o mapeamento com o ajuste fino
+
+    axisCorrection
+        .copy(fineAxisCorrection)
+        .multiply(axisMapQuaternion)
+        .normalize();
 
     axisCorrectionInverse
         .copy(axisCorrection)
         .invert();
 
-    console.log('Configuração dos eixos:', { ...axisConfig });
+    console.log('Correção atualizada');
+
+    showAxisConfig();
 }
 
+// Define a correspondência entre os eixos
+
+function setAxisMap(x, y, z) {
+
+    const mappedX = axisDirections[x];
+    const mappedY = axisDirections[y];
+    const mappedZ = axisDirections[z];
+
+    if (!mappedX || !mappedY || !mappedZ) {
+        console.error(
+            'Eixos inválidos. Use x, -x, y, -y, z ou -z.'
+        );
+        return;
+    }
+
+    // Verifica se a combinação forma uma orientação válida.
+
+    const determinant = mappedX
+        .clone()
+        .cross(mappedY)
+        .dot(mappedZ);
+
+    if (Math.abs(determinant - 1) > 0.0001) {
+        console.error(
+            'Mapeamento inválido: os três eixos precisam formar uma base direita.'
+        );
+        return;
+    }
+
+    axisMatrix.makeBasis(
+        mappedX,
+        mappedY,
+        mappedZ
+    );
+
+    axisMapQuaternion
+        .setFromRotationMatrix(axisMatrix)
+        .normalize();
+
+    axisMapConfig = { x, y, z };
+
+    updateAxisCorrection();
+
+    console.log('Novo mapeamento:', axisMapConfig);
+}
+
+// Ajuste fino da orientação
+
 function setAxis(x, y, z) {
+
     axisConfig.x = x;
     axisConfig.y = y;
     axisConfig.z = z;
@@ -154,6 +246,7 @@ function setAxis(x, y, z) {
 }
 
 function rotateAxis(axis, degrees) {
+
     if (!['x', 'y', 'z'].includes(axis)) {
         console.error('Eixo inválido. Use x, y ou z.');
         return;
@@ -164,22 +257,74 @@ function rotateAxis(axis, degrees) {
     updateAxisCorrection();
 }
 
-function showAxisConfig() {
-    console.table(axisConfig);
+// Define o referencial da rotação
+
+function setRotationMode(mode) {
+
+    if (!['local', 'world'].includes(mode)) {
+        console.error("Use 'local' ou 'world'.");
+        return;
+    }
+
+    rotationMode = mode;
+
+    console.log('Referencial:', rotationMode);
 }
+
+// Mostra a configuração atual
+
+function showAxisConfig() {
+
+    console.log('Mapeamento:');
+    console.table(axisMapConfig);
+
+    console.log('Correção fina:');
+    console.table(axisConfig);
+
+    console.log('Referencial:', rotationMode);
+}
+
+// Reinicia todos os ajustes
+
+function resetAxis() {
+
+    axisConfig.x = 0;
+    axisConfig.y = 0;
+    axisConfig.z = 0;
+
+    axisMapConfig = {
+        x: 'x',
+        y: 'y',
+        z: 'z',
+    };
+
+    axisMapQuaternion.identity();
+
+    updateAxisCorrection();
+
+    console.log('Eixos reiniciados.');
+}
+
+// Disponibiliza no console
 
 window.setAxis = setAxis;
 window.rotateAxis = rotateAxis;
+window.setAxisMap = setAxisMap;
+window.setRotationMode = setRotationMode;
 window.showAxisConfig = showAxisConfig;
+window.resetAxis = resetAxis;
 
-// Inicializa a correção
+// Inicializa
 
 updateAxisCorrection();
 
 let calibrated = false;
 let hasSensorData = false;
 
+// Calibração
+
 function calibrate() {
+
     if (!hasSensorData) {
         console.log('Ainda não existem dados dos sensores');
         return;
@@ -191,50 +336,139 @@ function calibrate() {
 
     calibrated = true;
 
+    relativeOrientation.identity();
+
     pivot.quaternion.identity();
 
     console.log('Espada calibrada!');
-    showAxisConfig();
 }
 
 window.calibrate = calibrate;
 
+// Converte rotação para eixo e ângulo
+
+function getAxisAngle(quaternion) {
+
+    const q = quaternion.clone().normalize();
+
+    // Escolhe a representação do menor ângulo.
+
+    if (q.w < 0) {
+        q.set(-q.x, -q.y, -q.z, -q.w);
+    }
+
+    const w = THREE.MathUtils.clamp(q.w, -1, 1);
+
+    const angle = 2 * Math.acos(w);
+
+    const sinHalf = Math.sqrt(
+        Math.max(0, 1 - w * w)
+    );
+
+    const axis = sinHalf < 0.000001
+        ? new THREE.Vector3(0, 0, 0)
+        : new THREE.Vector3(
+            q.x / sinHalf,
+            q.y / sinHalf,
+            q.z / sinHalf
+        );
+
+    return {
+        axis,
+        angle: THREE.MathUtils.radToDeg(angle),
+    };
+}
+
+// Inspeciona o movimento atual
+
+function showRotation() {
+
+    if (!calibrated) {
+        console.log('Execute calibrate() primeiro.');
+        return;
+    }
+
+    const result = getAxisAngle(relativeOrientation);
+
+    const mappedAxis = result.axis
+        .clone()
+        .applyQuaternion(axisCorrection);
+
+    console.log('Movimento atual:');
+
+    console.table({
+        referencial: rotationMode,
+
+        angulo: result.angle.toFixed(2) + '°',
+
+        sensorX: result.axis.x.toFixed(3),
+        sensorY: result.axis.y.toFixed(3),
+        sensorZ: result.axis.z.toFixed(3),
+
+        jogoX: mappedAxis.x.toFixed(3),
+        jogoY: mappedAxis.y.toFixed(3),
+        jogoZ: mappedAxis.z.toFixed(3),
+    });
+}
+
+window.showRotation = showRotation;
+
+// Recebe Quaternion pelo WebSocket
+
 function handleDeviceData(data) {
+
     if (
-        data.alpha === null ||
-        data.beta === null ||
-        data.gamma === null
+        !Array.isArray(data.quaternion) ||
+        data.quaternion.length !== 4
     ) {
         return;
     }
 
-    const alpha = THREE.MathUtils.degToRad(data.alpha);
-    const beta = THREE.MathUtils.degToRad(data.beta);
-    const gamma = THREE.MathUtils.degToRad(data.gamma);
+    const [x, y, z, w] = data.quaternion;
 
-    deviceEuler.set(
-        beta,
-        alpha,
-        -gamma,
-        'YXZ'
+    if (![x, y, z, w].every(Number.isFinite)) {
+        return;
+    }
+
+    const magnitude = Math.hypot(x, y, z, w);
+
+    if (magnitude < 0.000001) {
+        return;
+    }
+
+    latestQuaternion.set(
+        x / magnitude,
+        y / magnitude,
+        z / magnitude,
+        w / magnitude
     );
-
-    deviceQuaternion.setFromEuler(deviceEuler);
-
-    latestQuaternion.copy(deviceQuaternion);
 
     hasSensorData = true;
 
     if (!calibrated) return;
 
-    const relativeOrientation = latestQuaternion
-        .clone()
-        .multiply(calibrationOffset);
+    // Escolhe o referencial da rotação.
+
+    if (rotationMode === 'local') {
+
+        relativeOrientation
+            .copy(calibrationOffset)
+            .multiply(latestQuaternion);
+
+    } else {
+
+        relativeOrientation
+            .copy(latestQuaternion)
+            .multiply(calibrationOffset);
+    }
+
+    // Converte os eixos para o referencial do jogo.
 
     pivot.quaternion
         .copy(axisCorrection)
         .multiply(relativeOrientation)
-        .multiply(axisCorrectionInverse);
+        .multiply(axisCorrectionInverse)
+        .normalize();
 }
 
 // Conexão WebSocket
@@ -249,10 +483,14 @@ function connectGameSocket() {
     });
 
     socket.addEventListener('message', (event) => {
-        const data = JSON.parse(event.data);
+        try {
+            const data = JSON.parse(event.data);
 
-        if (data.type === 'orientation') {
-            handleDeviceData(data);
+            if (data.type === 'orientation') {
+                handleDeviceData(data);
+            }
+        } catch (error) {
+            console.error('Erro ao interpretar os dados:', error);
         }
     });
 

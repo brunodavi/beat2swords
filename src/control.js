@@ -4,56 +4,78 @@ const button = document.querySelector('#connect');
 const output = document.querySelector('#data');
 
 let socket;
+
+let orientationSensor = null;
 let sensorsStarted = false;
 
+// Conexão WebSocket
+
 function connectWebSocket() {
-    socket = new WebSocket(
+    const currentSocket = new WebSocket(
         `wss://${location.hostname}:3001?role=control`
     );
 
-    socket.addEventListener('open', () => {
+    socket = currentSocket;
+
+    currentSocket.addEventListener('open', () => {
         connection.textContent = 'Servidor conectado';
     });
 
-    socket.addEventListener('message', (event) => {
-        const message = JSON.parse(event.data);
+    currentSocket.addEventListener('message', (event) => {
+        try {
+            const message = JSON.parse(event.data);
 
-        if (message.type === 'status') {
-            gameStatus.textContent = message.gameConnected
-                ? 'Jogo conectado ao PC'
-                : 'Aguardando jogo no PC';
+            if (message.type === 'status') {
+                gameStatus.textContent = message.gameConnected
+                    ? 'Jogo conectado ao PC'
+                    : 'Aguardando jogo no PC';
+            }
+        } catch (error) {
+            console.error('Erro ao interpretar mensagem:', error);
         }
     });
 
-    socket.addEventListener('close', () => {
+    currentSocket.addEventListener('close', () => {
+        if (socket !== currentSocket) return;
+
         connection.textContent = 'Reconectando...';
 
         setTimeout(connectWebSocket, 1500);
     });
 
-    socket.addEventListener('error', () => {
+    currentSocket.addEventListener('error', () => {
         connection.textContent = 'Erro de conexão';
     });
 }
 
-function handleOrientation(event) {
-    if (
-        event.alpha === null ||
-        event.beta === null ||
-        event.gamma === null
-    ) {
+// Recebe orientação do sensor
+
+function handleOrientationReading() {
+    if (!orientationSensor) return;
+
+    const quaternion = orientationSensor.quaternion;
+
+    if (!quaternion || quaternion.length !== 4) {
         return;
     }
 
+    const [x, y, z, w] = quaternion;
+
     const data = {
         type: 'orientation',
-        alpha: event.alpha,
-        beta: event.beta,
-        gamma: event.gamma,
+
+        // Quaternion na ordem x, y, z, w.
+
+        quaternion: [x, y, z, w],
+
+        referenceFrame: 'screen',
+
         screenAngle:
             screen.orientation?.angle ??
             window.orientation ??
             0,
+
+        timestamp: orientationSensor.timestamp,
     };
 
     if (socket?.readyState === WebSocket.OPEN) {
@@ -61,43 +83,110 @@ function handleOrientation(event) {
     }
 
     output.textContent = `
-Alpha: ${event.alpha.toFixed(1)}
-Beta: ${event.beta.toFixed(1)}
-Gamma: ${event.gamma.toFixed(1)}
+Quaternion:
+
+X: ${x.toFixed(5)}
+Y: ${y.toFixed(5)}
+Z: ${z.toFixed(5)}
+W: ${w.toFixed(5)}
+
+Referencial: SCREEN
+
 Tela: ${data.screenAngle}°
+
+Frequência solicitada: 60 Hz
+
+Sensor: Ativo
     `;
 }
 
-button.addEventListener('click', async () => {
+// Inicializa o sensor
+
+function startOrientationSensor() {
     if (sensorsStarted) return;
 
+    if (typeof RelativeOrientationSensor === 'undefined') {
+        output.textContent =
+            'RelativeOrientationSensor não está disponível neste navegador.';
+
+        return;
+    }
+
     try {
-        if (
-            typeof DeviceOrientationEvent.requestPermission === 'function'
-        ) {
-            const permission =
-                await DeviceOrientationEvent.requestPermission();
+        orientationSensor = new RelativeOrientationSensor({
+            frequency: 60,
+            referenceFrame: 'screen',
+        });
 
-            if (permission !== 'granted') {
-                output.textContent = 'Permissão negada';
-                return;
+        window.orientationSensor = orientationSensor;
+
+        orientationSensor.addEventListener('reading', () => {
+            handleOrientationReading();
+        });
+
+        orientationSensor.addEventListener('activate', () => {
+            console.log('RelativeOrientationSensor ativado');
+        });
+
+        orientationSensor.addEventListener('error', (event) => {
+            const error = event.error;
+
+            console.error('Erro no sensor:', error);
+
+            sensorsStarted = false;
+
+            button.disabled = false;
+            button.textContent = 'Conectar sensores';
+
+            output.textContent = `
+Erro ao iniciar o sensor:
+
+${error?.name ?? 'Erro'}
+
+${error?.message ?? 'Não foi possível acessar os sensores.'}
+            `;
+
+            try {
+                orientationSensor.stop();
+            } catch (stopError) {
+                console.error(stopError);
             }
-        }
 
-        window.addEventListener(
-            'deviceorientation',
-            handleOrientation
-        );
+            orientationSensor = null;
+            window.orientationSensor = null;
+        });
+
+        orientationSensor.start();
 
         sensorsStarted = true;
+
         button.disabled = true;
         button.textContent = 'Sensores ativos';
 
-        output.textContent = 'Aguardando movimentos...';
+        output.textContent = 'Iniciando RelativeOrientationSensor...';
 
     } catch (error) {
-        output.textContent = error.message;
+        console.error(error);
+
+        output.textContent = `
+Não foi possível iniciar o sensor:
+
+${error.name}
+
+${error.message}
+        `;
+
+        orientationSensor = null;
+        window.orientationSensor = null;
     }
+}
+
+// Botão de conexão
+
+button.addEventListener('click', () => {
+    startOrientationSensor();
 });
+
+// Conecta ao servidor
 
 connectWebSocket();
