@@ -1,7 +1,6 @@
 const FALL_DURATION = 5000;
 const SPAWN_INTERVAL = 1600;
 const HIT_TOLERANCE = 75;
-const MIN_MOVEMENT = 4;
 
 const directions = [
     'direita',
@@ -24,8 +23,7 @@ const colors = [
 const activeArrows = new Set();
 
 let score = 0;
-let previousX = null;
-let previousY = null;
+let gameStarted = false;
 
 const scoreElement = document.getElementById('score');
 const messageElement = document.getElementById('message');
@@ -87,7 +85,10 @@ function getArrowInHitZone() {
 
         const distance = Math.abs(arrowCenter - centerY);
 
-        if (distance <= HIT_TOLERANCE && distance < closestDistance) {
+        if (
+            distance <= HIT_TOLERANCE &&
+            distance < closestDistance
+        ) {
             closestArrow = arrow;
             closestDistance = distance;
         }
@@ -96,49 +97,23 @@ function getArrowInHitZone() {
     return closestArrow;
 }
 
-// Converte o movimento em uma das oito direções.
-function getSwipeDirection(dx, dy) {
-    const angle = (
-        Math.atan2(dy, dx) * 180 / Math.PI + 360
-    ) % 360;
-
-    return Math.round(angle / 45) % 8;
-}
-
-// Detecta o movimento do mouse.
-function handlePointerMove(ev) {
-    if (previousX === null) {
-        previousX = ev.clientX;
-        previousY = ev.clientY;
-        return;
-    }
-
-    const dx = ev.clientX - previousX;
-    const dy = ev.clientY - previousY;
-
-    previousX = ev.clientX;
-    previousY = ev.clientY;
-
-    const distance = Math.hypot(dx, dy);
-
-    if (distance < MIN_MOVEMENT) return;
-
-    const swipeDirection = getSwipeDirection(dx, dy);
+// Recebe uma direção dos módulos de entrada.
+export function handleInputDirection(direction) {
     const arrow = getArrowInHitZone();
 
     if (!arrow) return;
 
     const arrowDirection = Number(arrow.dataset.direction);
 
-    if (swipeDirection === arrowDirection) {
-        score++;
+    if (direction !== arrowDirection) return;
 
-        scoreElement.textContent = `Pontos: ${score}`;
-        messageElement.textContent =
-            `Acertou! ${directions[swipeDirection]}`;
+    score++;
 
-        removeArrow(arrow);
-    }
+    scoreElement.textContent = `Pontos: ${score}`;
+    messageElement.textContent =
+        `Acertou! ${directions[direction]}`;
+
+    removeArrow(arrow);
 }
 
 // Verifica se uma seta passou do centro.
@@ -151,6 +126,7 @@ function checkMissedArrows() {
 
         if (arrowCenter > centerY + HIT_TOLERANCE) {
             removeArrow(arrow);
+
             messageElement.textContent =
                 'Você deixou uma seta passar!';
         }
@@ -161,7 +137,9 @@ function checkMissedArrows() {
 
 // Inicializa o jogo.
 export async function startGame() {
-    document.addEventListener('pointermove', handlePointerMove);
+    if (gameStarted) return;
+
+    gameStarted = true;
 
     createArrow();
 

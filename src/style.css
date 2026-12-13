@@ -91,3 +91,105 @@ body {
     left: 20px;
     font-size: 16px;
 }
+
+#phone-aim {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: 240px;
+    height: 240px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 1000;
+    display: none;
+}
+
+#phone-aim.active {
+    display: block;
+}
+
+#phone-aim-center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    border: 2px solid black;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+}
+
+#phone-aim-center::before,
+#phone-aim-center::after {
+    content: "";
+    position: absolute;
+    background: black;
+}
+
+#phone-aim-center::before {
+    width: 30px;
+    height: 1px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+}
+
+#phone-aim-center::after {
+    width: 1px;
+    height: 30px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+}
+
+#phone-aim-point {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: red;
+    border: 2px solid white;
+    box-shadow: 0 0 5px black;
+    transform: translate(-50%, -50%);
+}
+
+#phone-aim-debug {
+    display: none;
+    position: fixed;
+    bottom: 15px;
+    left: 15px;
+    z-index: 1001;
+
+    padding: 12px;
+    border-radius: 8px;
+
+    background: rgba(0, 0, 0, 0.85);
+    color: white;
+
+    font: 12px monospace;
+    pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+    #phone-aim-debug {
+        display: block;
+    }
+}
+
+#phone-aim-raw {
+    white-space: pre-line;
+    line-height: 1.5;
+    margin-bottom: 10px;
+}
+
+#phone-sensitivity-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#phone-sensitivity {
+    width: 110px;
+}
